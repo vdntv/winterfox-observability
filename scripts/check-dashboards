@@ -43,9 +43,13 @@ def main():
     link = ds["jsonData"]["exemplarTraceIdDestinations"][0]
     assert link["url"] == "http://127.0.0.1:16686/trace/${__value.raw}"
     assert link["name"] == "trace_id"
-    assert any(row["value"][1] == "1" for row in query("up")), (
-        "No healthy scrape target"
-    )
+    # Prometheus can accept queries before service discovery and the first
+    # scrape have finished. Wait for a sample, not just a listening socket.
+    first_scrape = time.monotonic() + 45
+    while not any(row["value"][1] == "1" for row in query("up")):
+        if time.monotonic() >= first_scrape:
+            sys.exit("No healthy scrape target after 45 seconds")
+        time.sleep(1)
 
     for path in sorted((ROOT / "grafana/dashboards").glob("*.json")):
         local = json.loads(path.read_text())
