@@ -1,0 +1,29 @@
+[Unit]
+Description=Winterfox Prometheus metrics and rules
+After=network.target
+
+[Service]
+DynamicUser=yes
+User=winterfox-prometheus
+StateDirectory=winterfox-prometheus
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/winterfox-prometheus
+Environment=GOMEMLIMIT=80MiB
+Environment=GOMAXPROCS=1
+ExecStart=/opt/winterfox-observability/prometheus/prometheus --config.file=/etc/winterfox-observability/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/winterfox-prometheus --web.listen-address=127.0.0.1:9090 --query.max-concurrency=3 --query.max-samples=500000 --enable-feature=exemplar-storage --log.level=warn
+Restart=on-failure
+RestartSec=15
+MemoryMax=156M
+CPUQuota=35%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

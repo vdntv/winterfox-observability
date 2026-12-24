@@ -1,0 +1,4 @@
+9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427 https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.linux-amd64.tar.gz
+626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069 https://github.com/prometheus/alertmanager/releases/download/v0.35.1/alertmanager-0.35.1.linux-amd64.tar.gz
+4b7bd152ed31d2205e4e73b873d289c61cd3fabaecc86443070143448d40b753 https://github.com/jaegertracing/jaeger/releases/download/v2.23.0/jaeger-2.23.0-linux-amd64.tar.gz
+b5b19a018c5cd20bb94b6fdbe248a1572a04a51b060e9cf4ee16275ccc8f32ba https://dl.grafana.com/oss/release/grafana-13.4.1.linux-amd64.tar.gz

@@ -1,0 +1,206 @@
+rule_files:
+  - ../recording.yml
+  - ../alerts.yml
+evaluation_interval: 15s
+tests:
+  - name: 'A reachable API can have a stale reader'
+    interval: 15s
+    input_series:
+      - series: 'up{job="sshwatch",service="sshwatch"}'
+        values: '1+0x14'
+      - series: 'sshwatch_database_up{job="sshwatch",service="sshwatch"}'
+        values: '1+0x14'
+      - series: 'sshwatch_collector_live{job="sshwatch",service="sshwatch"}'
+        values: '1 1 0 0 0 0 1+0x8'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: CollectorStale
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: CollectorStale
+        exp_alerts:
+          - exp_labels: {job: sshwatch, service: sshwatch, severity: critical}
+            exp_annotations:
+              summary: The API is up but the journal reader is behind
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#reader
+      - eval_time: 90s
+        alertname: CollectorStale
+        exp_alerts: []
+    promql_expr_test:
+      - expr: sshwatch:reader_good
+        eval_time: 1m
+        exp_samples:
+          - labels: 'sshwatch:reader_good{job="sshwatch",service="sshwatch"}'
+            value: 0
+      - expr: sshwatch:reader_good
+        eval_time: 90s
+        exp_samples:
+          - labels: 'sshwatch:reader_good{job="sshwatch",service="sshwatch"}'
+            value: 1
+
+  - name: 'A failed scrape counts against availability'
+    interval: 15s
+    input_series:
+      - series: 'up{job="sshwatch",service="sshwatch"}'
+        values: '0+0x4'
+    promql_expr_test:
+      - expr: sshwatch:reader_good
+        eval_time: 1m
+        exp_samples:
+          - labels: 'sshwatch:reader_good{job="sshwatch",service="sshwatch"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ScrapeFailed
+        exp_alerts:
+          - exp_labels: {job: sshwatch, service: sshwatch, severity: critical}
+            exp_annotations:
+              summary: Cannot scrape sshwatch
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#scrape
+
+  - name: 'Unavailable database does not also report a reader outage'
+    interval: 15s
+    input_series:
+      - series: 'sshwatch_database_up{service="sshwatch"}'
+        values: '0+0x12'
+      - series: 'sshwatch_collector_live{service="sshwatch"}'
+        values: '0+0x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CollectorStale
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: DatabaseUnavailable
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: critical}
+            exp_annotations:
+              summary: SSHWatch cannot read SQLite
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#database
+
+  - name: 'Equal to the hourly threshold counts, but only with a live reader'
+    interval: 15s
+    input_series:
+      - series: 'sshwatch_rejections_last_hour{service="sshwatch"}'
+        values: '20+0x12'
+      - series: 'sshwatch_rejections_threshold{service="sshwatch"}'
+        values: '20+0x12'
+      - series: 'sshwatch_collector_live{service="sshwatch"}'
+        values: '1+0x5 0+0x6'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: UnusualRejections
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: warning}
+            exp_annotations:
+              summary: The last full hour reached the SSH rejection threshold
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#traffic
+      - eval_time: 2m
+        alertname: UnusualRejections
+        exp_alerts: []
+
+  - name: Busy dashboard with elevated errors and slow reads
+    interval: 15s
+    input_series:
+      - series: 'sshwatch_http_requests_total{service="sshwatch",route="/api/report",status="2xx"}'
+        values: '0+9x40'
+      - series: 'sshwatch_http_requests_total{service="sshwatch",route="/api/report",status="5xx"}'
+        values: '0+1x40'
+      - series: 'sshwatch_http_request_duration_seconds_count{service="sshwatch",route="/api/report"}'
+        values: '0+10x40'
+      - series: 'sshwatch_http_request_duration_seconds_bucket{service="sshwatch",route="/api/report",le="0.5"}'
+        values: '0+9x40'
+      - series: 'sshwatch_http_request_duration_seconds_count{service="sshwatch",route="/api/export/json"}'
+        values: '0+99x40'
+      - series: 'sshwatch_http_requests_total{service="sshwatch",route="/api/health",status="2xx"}'
+        values: '0+80x40'
+    promql_expr_test:
+      - expr: sshwatch:api_errors:ratio5m
+        eval_time: 8m
+        exp_samples:
+          - labels: 'sshwatch:api_errors:ratio5m{service="sshwatch"}'
+            value: 0.1
+      - expr: sshwatch:read_latency:ratio5m
+        eval_time: 8m
+        exp_samples:
+          - labels: 'sshwatch:read_latency:ratio5m{service="sshwatch"}'
+            value: 0.9
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: APIErrors
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: APIErrors
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: critical}
+            exp_annotations:
+              summary: Over 5% of API requests returned a server error
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#requests
+      - eval_time: 4m
+        alertname: SlowReads
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: SlowReads
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: warning}
+            exp_annotations:
+              summary: Fewer than 95% of dashboard reads completed in 500 ms
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#requests
+
+  - name: A single slow error under low traffic stays below the request floor
+    interval: 15s
+    input_series:
+      - series: 'sshwatch_http_requests_total{service="sshwatch",route="/api/log",status="5xx"}'
+        values: '0 1+0x36'
+      - series: 'sshwatch_http_request_duration_seconds_count{service="sshwatch",route="/api/log"}'
+        values: '0 1+0x36'
+      - series: 'sshwatch_http_request_duration_seconds_bucket{service="sshwatch",route="/api/log",le="0.5"}'
+        values: '0+0x37'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: APIErrors
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SlowReads
+        exp_alerts: []
+
+  - name: The jail log stopped updating while the reader stayed healthy
+    interval: 15s
+    input_series:
+      - series: 'sshwatch_fail2ban_read_timestamp_seconds{service="sshwatch"}'
+        values: '0+0x20'
+      - series: 'sshwatch_collector_live{service="sshwatch"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: JailLogStale
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: JailLogStale
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: warning}
+            exp_annotations:
+              summary: SSHWatch has stopped reading the Fail2Ban log
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#jail
+
+  - name: Rapid database growth and a failed webhook
+    interval: 1m
+    input_series:
+      - series: 'sshwatch_database_bytes{service="sshwatch"}'
+        values: '500000+1600000x70'
+      - series: 'alertmanager_notifications_failed_total{service="alertmanager",integration="webhook"}'
+        values: '0 1+0x70'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: DatabaseGrowth
+        exp_alerts:
+          - exp_labels: {service: sshwatch, severity: warning}
+            exp_annotations:
+              summary: SQLite grew by over 64 MiB in one hour
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#database
+      - eval_time: 3m
+        alertname: NotificationFailure
+        exp_alerts:
+          - exp_labels: {service: alertmanager, severity: warning}
+            exp_annotations:
+              summary: Alertmanager could not deliver a notification
+              runbook_url: https://github.com/vdntv/winterfox-observability/blob/main/docs/runbook.md#delivery

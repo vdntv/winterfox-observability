@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Vendor archives stay outside the checkout. Run as an ordinary user.
+set -euo pipefail
+dest=${1:?Usage: scripts/fetch DESTINATION [server|prometheus|alertmanager|jaeger|grafana]}
+case "${2:-}" in
+  ""|server|prometheus|alertmanager|jaeger|grafana) ;;
+  *) echo "Unknown release: $2" >&2; exit 2 ;;
+esac
+mkdir -p "$dest"
+while read -r sum url; do
+  file=${url##*/}
+  name=${file%%-*}
+  if [[ ${2:-} == server ]]; then
+    if [[ $name == grafana ]]; then continue; fi
+  elif [[ -n ${2:-} && $name != "$2" ]]; then
+    continue
+  fi
+  archive="$dest/$file"
+  if [[ ! -s $archive ]]; then
+    curl -fLsS --proto '=https' --retry 3 "$url" -o "$archive.part"
+    mv "$archive.part" "$archive"
+  fi
+  echo "$sum  $archive" | sha256sum -c -
+  mkdir -p "$dest/$name"
+  tar xzf "$archive" -C "$dest/$name" --strip-components=1 --no-same-owner
+done < "$(dirname "$0")/releases"

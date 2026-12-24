@@ -1,0 +1,12 @@
+route:
+  receiver: journal
+  group_by: [service, alertname]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+receivers:
+  - name: journal
+    webhook_configs:
+      - url: http://127.0.0.1:9095/notify
+        send_resolved: true
+        max_alerts: 25

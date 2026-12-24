@@ -1,0 +1,40 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 4s
+  evaluation_interval: 15s
+
+storage:
+  tsdb:
+    retention:
+      time: 15d
+      size: 512MB
+  exemplars:
+    max_exemplars: 1500
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:9093']
+
+rule_files:
+  - recording.yml
+  - alerts.yml
+
+scrape_configs:
+  - job_name: sshwatch
+    static_configs:
+      - targets: ['127.0.0.1:9743']
+        labels:
+          service: sshwatch
+    sample_limit: 500
+    # Keep a bounded subset of the monitoring processes' own metrics.
+  - job_name: monitoring
+    static_configs:
+      - targets: ['127.0.0.1:9090']
+        labels: {service: prometheus}
+      - targets: ['127.0.0.1:9093']
+        labels: {service: alertmanager}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'process_resident_memory_bytes|process_cpu_seconds_total|prometheus_rule_evaluation_failures_total|prometheus_notifications_errors_total|alertmanager_notifications_failed_total|alertmanager_alerts'
+        action: keep

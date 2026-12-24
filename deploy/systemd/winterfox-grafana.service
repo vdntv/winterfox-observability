@@ -1,0 +1,30 @@
+[Unit]
+Description=Winterfox Grafana viewer
+After=network.target
+
+[Service]
+DynamicUser=yes
+User=winterfox-grafana
+StateDirectory=winterfox-grafana
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/winterfox-grafana
+Environment=GOMEMLIMIT=145MiB
+Environment=USER=winterfox-grafana
+Environment=HOME=/var/lib/winterfox-grafana
+Environment=GOMAXPROCS=1
+EnvironmentFile=/etc/winterfox-observability/grafana.env
+ExecStart=/opt/winterfox-observability/grafana/bin/grafana server --homepath=/opt/winterfox-observability/grafana --config=/etc/winterfox-observability/grafana/grafana.ini
+# A local inspection session should not leave the viewer resident all day.
+RuntimeMaxSec=30min
+MemoryMax=340M
+MemorySwapMax=160M
+CPUQuota=80%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0027

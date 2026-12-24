@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Resolve the most recent retained request exemplar without a Grafana session."""
+
+import json
+import re
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, build_opener
+
+CLIENT = build_opener(ProxyHandler({}))
+
+
+def get(url):
+    with CLIENT.open(url, timeout=6) as reply:
+        return json.load(reply)
+
+
+def find_trace():
+    end = int(time.time())
+    query = urlencode(
+        {
+            "query": 'sshwatch_http_request_duration_seconds_bucket{route!="/api/health"}',
+            "start": end - 3600,
+            "end": end,
+        }
+    )
+    series = get("http://127.0.0.1:9090/api/v1/query_exemplars?" + query)["data"]
+    markers = [marker for bucket in series for marker in bucket["exemplars"]]
+    checked = set()
+    for marker in sorted(markers, key=lambda m: m["timestamp"], reverse=True):
+        trace_id = marker["labels"].get("trace_id", "")
+        if trace_id in checked or not re.fullmatch("[a-f0-9]{32}", trace_id):
+            continue
+        checked.add(trace_id)
+        try:
+            response = get(f"http://127.0.0.1:16686/api/v3/traces/{trace_id}")
+        except HTTPError as exc:
+            if exc.code == 404:
+                continue
+            raise
+        spans = [
+            span
+            for resource in response.get("result", {}).get("resourceSpans", [])
+            for scope in resource.get("scopeSpans", [])
+            for span in scope.get("spans", [])
+        ]
+        if not spans:
+            continue
+        requests = [s for s in spans if s["name"].startswith("GET /api/")]
+        if requests:
+            print(requests[0]["name"], "·", len(spans), "spans")
+            print(f"http://127.0.0.1:16686/trace/{trace_id}")
+            return
+    raise SystemExit("No request exemplar from the last hour is still in Jaeger.")
+
+
+if __name__ == "__main__":
+    find_trace()

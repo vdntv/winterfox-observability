@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Run a reader or API outage in an isolated copy of the stack on this host."""
+
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = build_opener(ProxyHandler({}))
+PORTS = (18873, 19743, 19090, 19093)
+
+
+def get(path, port=18873):
+    try:
+        with LOCAL.open(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
+            return response.status, json.load(response)
+    except HTTPError as exc:
+        exc.close()
+        return exc.code, {}
+    except OSError:
+        return 0, {}
+
+
+def wait(condition, label, timeout=120):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(1)
+    raise RuntimeError(f"Timed out waiting for {label}")
+
+
+def stop(process):
+    if process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def scrape(expected):
+    _, body = get("/api/v1/query?query=up", 19090)
+    return any(
+        item["metric"]["job"] == "sshwatch" and item["value"][1] == expected
+        for item in body.get("data", {}).get("result", [])
+    )
+
+
+def notified(since, status, name):
+    lines = subprocess.check_output(
+        [
+            "journalctl",
+            "-t",
+            "winterfox-alert",
+            "--since",
+            f"@{since}",
+            "-o",
+            "cat",
+            "-q",
+        ],
+        text=True,
+    ).splitlines()
+    return f"{status} critical sshwatch-drill {name}" in lines
+
+
+def run(args, tmp, stack):
+    app = args.app.resolve()
+    python = app / ".venv/bin/python"
+    # Only the child working directory contains writable data and evidence files.
+    for name in ("console", "static"):
+        if (app / name).is_dir():
+            (tmp / name).symlink_to(app / name)
+    env = {
+        "PATH": os.defpath,
+        "PYTHONPATH": str(app),
+        "SSHWATCH_METRICS_PORT": "19743",
+        "GOMAXPROCS": "1",
+        "GOMEMLIMIT": "64MiB",
+    }
+
+    def start(*cmd):
+        process = subprocess.Popen(cmd, cwd=tmp, env=env, start_new_session=True)
+        stack.callback(stop, process)
+        return process
+
+    def reader():
+        return start(python, "-B", "-m", "sshwatch.collector")
+
+    def api():
+        return start(
+            python,
+            "-B",
+            "-m",
+            "uvicorn",
+            "sshwatch.api:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18873",
+            "--no-access-log",
+            "--log-level",
+            "warning",
+        )
+
+    def healthy():
+        return get("/api/health")[0] == 200
+
+    collector, web = reader(), api()
+    wait(healthy, "initial replay")
+    # Same rules, scrape schedule and local receiver as the installed services.
+    config = tmp / "prometheus.yml"
+    config.write_text(
+        "global: {scrape_interval: 15s, evaluation_interval: 15s, scrape_timeout: 4s}\n"
+        "alerting:\n  alertmanagers:\n"
+        "    - static_configs: [{targets: ['127.0.0.1:19093']}]\n"
+        "rule_files:\n"
+        + "".join(
+            f"  - {json.dumps(str(ROOT / 'prometheus' / rule))}\n"
+            for rule in ("recording.yml", "alerts.yml")
+        )
+        + "scrape_configs:\n  - job_name: sshwatch\n"
+        "    static_configs:\n      - targets: ['127.0.0.1:19743']\n"
+        "        labels: {service: sshwatch-drill}\n"
+    )
+    start(
+        args.bin / "alertmanager/alertmanager",
+        f"--config.file={ROOT}/alertmanager/alertmanager.yml",
+        "--storage.path=alerts",
+        "--web.listen-address=127.0.0.1:19093",
+        "--cluster.listen-address=",
+        "--log.level=warn",
+    )
+    start(
+        args.bin / "prometheus/prometheus",
+        f"--config.file={config}",
+        "--storage.tsdb.path=tsdb",
+        "--web.listen-address=127.0.0.1:19090",
+        "--log.level=warn",
+    )
+    wait(lambda: scrape("1"), "initial scrape")
+    if any(p.poll() is not None for p in (collector, web)):
+        raise RuntimeError("A drill service exited during start-up")
+
+    since, origin = int(time.time()), time.monotonic()
+
+    def log(message):
+        print(f"+{time.monotonic() - origin:5.1f}s  {message}", flush=True)
+
+    name = "CollectorStale" if args.failure == "reader" else "ScrapeFailed"
+    if args.failure == "reader":
+        stop(collector)
+        log("Stopped the drill reader")
+        wait(lambda: get("/api/health")[0] == 503, "health check failure")
+        if get("/api/report?period=1h")[0] != 200 or not scrape("1"):
+            raise RuntimeError(
+                "Historical reads or scrapes failed with the reader down"
+            )
+        log("Health returned 503, report returned 200, scrape up = 1")
+    else:
+        stop(web)
+        log("Stopped the drill API")
+        wait(lambda: scrape("0"), "failed scrape")
+        log("Scrape up = 0")
+    wait(lambda: notified(since, "firing", name), f"{name} notification", 160)
+    log(f"{name} firing in journald")
+    if args.failure == "reader":
+        reader()
+    else:
+        api()
+    wait(healthy, "recovery")
+    log("Health returned 200")
+    wait(lambda: notified(since, "resolved", name), f"{name} resolution", 135)
+    if not scrape("1"):
+        raise RuntimeError("Resolution arrived without a healthy scrape")
+    log(f"{name} resolved in journald")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("failure", choices=("reader", "api"))
+    parser.add_argument("--app", type=Path, default=Path("/srv/apps/sshwatch"))
+    parser.add_argument(
+        "--bin", type=Path, default=Path("/opt/winterfox-observability")
+    )
+    args = parser.parse_args()
+    args.bin = args.bin.resolve()
+    if os.getuid() == 0:
+        parser.error("Run as an unprivileged user with journal access")
+    for port in PORTS:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("127.0.0.1", port))
+    with (
+        tempfile.TemporaryDirectory(prefix="sshwatch-drill-") as tmp,
+        ExitStack() as stack,
+    ):
+        run(args, Path(tmp), stack)
+
+
+if __name__ == "__main__":
+    main()

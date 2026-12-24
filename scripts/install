@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Install config and systemd units. Pass a verified release directory to install binaries too.
+set -euo pipefail
+if (( EUID != 0 || $# > 1 )); then
+  echo "Usage: sudo scripts/install [release-directory]" >&2
+  exit 2
+fi
+if [[ $# -eq 1 ]]; then
+  src=$(realpath -e "$1")
+fi
+cd "$(dirname "$0")/.."
+conf=/etc/winterfox-observability
+bin=/opt/winterfox-observability
+units=/etc/systemd/system
+if [[ -e "$conf" ]]; then
+  backup="/srv/backups/winterfox-observability-$(date -u +%Y%m%dT%H%M%S%NZ)"
+  install -d -m 0700 "$backup"
+  cp -a "$conf" "$backup/"
+  for file in "$units"/winterfox-{notify*,prometheus,alertmanager,grafana,jaeger}.{service,socket} "$units/sshwatch.service.d/observability.conf"; do
+    [[ ! -f "$file" ]] || cp -a "$file" "$backup/"
+  done
+fi
+if [[ $# -eq 1 ]]; then
+  for name in prometheus alertmanager jaeger; do
+    install -D -m 0755 "$src/$name/$name" "$bin/$name/$name"
+  done
+  install -m 0755 "$src/prometheus/promtool" "$bin/prometheus/"
+  install -m 0755 "$src/alertmanager/amtool" "$bin/alertmanager/"
+  if [[ -d "$src/grafana" ]]; then
+    mkdir -p "$bin/grafana"
+    cp -R --no-preserve=ownership "$src/grafana/." "$bin/grafana/"
+  fi
+fi
+install -d -m 0755 "$conf"
+for file in prometheus/*.yml alertmanager/{alertmanager.yml,notify.py} jaeger/config.yml grafana/grafana.ini grafana/dashboards/*.json grafana/provisioning/*/*.yml; do
+  install -D -m 0644 "$file" "$conf/$file"
+done
+install -d -m 0755 "$conf/grafana/provisioning/"{alerting,plugins}
+if [[ ! -e "$conf/grafana.env" ]]; then
+  (umask 077
+   printf 'GF_SECURITY_ADMIN_PASSWORD=%s\nGF_SECURITY_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$conf/grafana.env")
+fi
+install -m 0644 deploy/systemd/* "$units/"
+install -D -m 0644 deploy/sshwatch-web.conf "$units/sshwatch.service.d/observability.conf"
+systemctl daemon-reload

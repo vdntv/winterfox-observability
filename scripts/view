@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Open the provisioned Grafana viewer locally, optionally through an SSH tunnel."""
+
+import argparse
+import os
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+HTTP = build_opener(ProxyHandler({}))
+
+
+def wait_for(url, process, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if process and process.poll() is not None:
+            raise SystemExit(
+                f"{process.args[0]} exited with status {process.returncode}"
+            )
+        try:
+            with HTTP.open(url, timeout=2):
+                return
+        except OSError:
+            time.sleep(0.5)
+    raise SystemExit(f"Timed out waiting for {url}")
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def configure(work):
+    config = ROOT / "grafana"
+    for name in ["plugins", "alerting", "dashboards", "datasources"]:
+        (work / "provisioning" / name).mkdir(parents=True)
+    for file in config.glob("provisioning/*/*.yml"):
+        contents = file.read_text().replace(
+            "/etc/winterfox-observability/grafana", str(config)
+        )
+        (work / file.relative_to(config)).write_text(contents)
+    return {
+        **os.environ,
+        "GF_PATHS_PROVISIONING": str(work / "provisioning"),
+        "GF_PATHS_DATA": str(work / "data"),
+        "GF_PATHS_LOGS": str(work / "logs"),
+        "GF_PATHS_PLUGINS": str(work / "plugins"),
+        "GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH": str(
+            config / "dashboards/reader.json"
+        ),
+        "GF_SERVER_HTTP_ADDR": "127.0.0.1",
+        "GF_SERVER_HTTP_PORT": "3000",
+        "GF_SECURITY_ADMIN_PASSWORD": secrets.token_hex(32),
+        "GF_SECURITY_SECRET_KEY": secrets.token_hex(32),
+        "GOMAXPROCS": "1",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host", nargs="?", help="SSH destination, e.g. operator@server")
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=ROOT / "dist/grafana",
+        help="Extracted Grafana directory",
+    )
+    args = parser.parse_args()
+    home = args.home.resolve()
+    if not (home / "bin/grafana").is_file():
+        parser.error("First run scripts/fetch dist grafana or supply --home")
+    if os.getuid() == 0:
+        parser.error("Run the viewer as an ordinary user")
+    if args.host and (args.host.startswith("-") or not shutil.which("ssh")):
+        parser.error("Check the SSH destination and OpenSSH client")
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(("127.0.0.1", 3000))
+    with (
+        tempfile.TemporaryDirectory(prefix="winterfox-view-") as tmp,
+        ExitStack() as stack,
+    ):
+        tunnel = None
+        if args.host:
+            tunnel = subprocess.Popen(
+                [
+                    "ssh",
+                    "-NT",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-o",
+                    "ServerAliveInterval=20",
+                    "-L",
+                    "127.0.0.1:9090:127.0.0.1:9090",
+                    "-L",
+                    "127.0.0.1:16686:127.0.0.1:16686",
+                    args.host,
+                ]
+            )
+            stack.callback(stop, tunnel)
+        wait_for("http://127.0.0.1:9090/-/ready", tunnel, 60 if tunnel else 5)
+        grafana = subprocess.Popen(
+            [
+                home / "bin/grafana",
+                "server",
+                f"--homepath={home}",
+                f"--config={ROOT}/grafana/grafana.ini",
+            ],
+            cwd=tmp,
+            env=configure(Path(tmp)),
+        )
+        stack.callback(stop, grafana)
+        wait_for("http://127.0.0.1:3000/api/health", grafana, 150)
+        print(
+            "Grafana is ready at http://127.0.0.1:3000/ · Ctrl+C closes the viewer",
+            flush=True,
+        )
+        while grafana.poll() is None:
+            if tunnel and tunnel.poll() is not None:
+                raise SystemExit("SSH tunnel closed")
+            time.sleep(1)
+        return grafana.returncode
+
+
+def interrupted(*_):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        pass

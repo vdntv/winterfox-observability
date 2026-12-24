@@ -1,0 +1,29 @@
+[Unit]
+Description=Winterfox Jaeger trace buffer
+After=network.target
+
+[Service]
+DynamicUser=yes
+User=winterfox-jaeger
+StateDirectory=winterfox-jaeger
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/winterfox-jaeger
+Environment=GOMEMLIMIT=50MiB
+Environment=GOMAXPROCS=1
+ExecStart=/opt/winterfox-observability/jaeger/jaeger --config=/etc/winterfox-observability/jaeger/config.yml
+Restart=on-failure
+RestartSec=15
+MemoryMax=118M
+CPUQuota=30%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

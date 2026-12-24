@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Offline checks, using the tools shipped with the pinned releases.
+set -euo pipefail
+bin=$(realpath "${1:-dist}")
+cd "$(dirname "$0")/.."
+for file in scripts/{check,fetch,install}; do bash -n "$file"; done
+python3 -m unittest discover -s tests
+"$bin/prometheus/promtool" check config prometheus/prometheus.yml
+"$bin/prometheus/promtool" test rules prometheus/tests/alerts.yml
+"$bin/alertmanager/amtool" check-config alertmanager/alertmanager.yml
+"$bin/jaeger/jaeger" validate --config=jaeger/config.yml

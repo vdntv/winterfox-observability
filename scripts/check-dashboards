@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Check provisioned dashboards and run their PromQL through Grafana's data source proxy."""
+
+import json
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIENT = build_opener(ProxyHandler({}))
+SOURCE = "winterfox-prom"
+
+
+def read(url):
+    with CLIENT.open("http://127.0.0.1:3000" + url, timeout=15) as response:
+        return json.load(response)
+
+
+def query(expression):
+    params = urlencode({"query": expression})
+    result = read(f"/api/datasources/proxy/uid/{SOURCE}/api/v1/query?{params}")
+    if result.get("status") != "success":
+        sys.exit("Grafana query failed")
+    return result["data"]["result"]
+
+
+def main():
+    deadline = time.monotonic() + 210
+    while True:
+        try:
+            if read("/api/health")["database"] == "ok":
+                break
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            sys.exit("Grafana did not become ready")
+        time.sleep(1)
+
+    ds = read(f"/api/datasources/uid/{SOURCE}")
+    assert ds["url"] == "http://127.0.0.1:9090"
+    link = ds["jsonData"]["exemplarTraceIdDestinations"][0]
+    assert link["url"] == "http://127.0.0.1:16686/trace/${__value.raw}"
+    assert link["name"] == "trace_id"
+    assert any(row["value"][1] == "1" for row in query("up")), (
+        "No healthy scrape target"
+    )
+
+    for path in sorted((ROOT / "grafana/dashboards").glob("*.json")):
+        local = json.loads(path.read_text())
+        loaded = read("/api/dashboards/uid/" + local["uid"])["dashboard"]
+        assert local["title"] == loaded["title"]
+        assert len(local["panels"]) == len(loaded["panels"])
+        checked = 0
+        for expected, panel in zip(local["panels"], loaded["panels"], strict=True):
+            assert panel["title"] == expected["title"]
+            for reference, target in zip(
+                expected["targets"], panel["targets"], strict=True
+            ):
+                assert target["expr"] == reference["expr"]
+                assert target["datasource"]["uid"] == SOURCE
+                query(target["expr"])
+                checked += 1
+        print(f"{loaded['title']} · {checked} queries passed", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,10 @@
+[Unit]
+Description=Local Alertmanager delivery
+
+[Socket]
+ListenStream=127.0.0.1:9095
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

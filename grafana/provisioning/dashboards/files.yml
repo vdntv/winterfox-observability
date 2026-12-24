@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: 'Winterfox'
+    type: file
+    folder: SSHWatch
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/winterfox-observability/grafana/dashboards

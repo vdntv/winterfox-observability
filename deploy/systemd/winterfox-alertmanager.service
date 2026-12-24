@@ -1,0 +1,29 @@
+[Unit]
+Description=Winterfox Alertmanager
+After=network.target
+
+[Service]
+DynamicUser=yes
+User=winterfox-alertmanager
+StateDirectory=winterfox-alertmanager
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/winterfox-alertmanager
+Environment=GOMEMLIMIT=36MiB
+Environment=GOMAXPROCS=1
+ExecStart=/opt/winterfox-observability/alertmanager/alertmanager --config.file=/etc/winterfox-observability/alertmanager/alertmanager.yml --storage.path=/var/lib/winterfox-alertmanager --web.listen-address=127.0.0.1:9093 --cluster.listen-address= --log.level=warn
+Restart=on-failure
+RestartSec=15
+MemoryMax=72M
+CPUQuota=20%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

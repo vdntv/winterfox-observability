@@ -1,0 +1,17 @@
+[Unit]
+Description=Record an Alertmanager notification
+
+[Service]
+DynamicUser=yes
+User=winterfox-notify
+ExecStart=/usr/bin/python3 -IB /etc/winterfox-observability/alertmanager/notify.py
+StandardInput=socket
+StandardOutput=journal
+SyslogIdentifier=winterfox-alert
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=40M
+RuntimeMaxSec=10
