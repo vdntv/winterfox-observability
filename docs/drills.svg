@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="360" viewBox="0 0 1060 360" role="img" aria-labelledby="title desc">
+  <title id="title">Time from process stop to alert and recovery</title>
+  <desc id="desc">Two isolated runs on Winterfox. The reader alert reached the journal 96.7 seconds after stopping the reader. Stopping the API instead produced a failed scrape and an alert at 81.3 seconds. The missing processes were restarted on receipt of their respective alerts.</desc>
+  <style>
+    text { fill: #182b30; font-family: "IBM Plex Sans", "DejaVu Sans", sans-serif; font-size: 15px }
+    .head { font-size: 19px; font-weight: 600 }
+    .mono { font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace; font-size: 14px }
+    .dim { fill: #526064 }
+    .warn { fill: #a33213 }
+    .ok { fill: #1b6574 }
+    .tick { stroke: #cdd2ce; stroke-dasharray: 3 5 }
+    .datum { stroke: #9ca8a6 }
+    .pulse { stroke: #1d6877; stroke-width: 4 }
+    .delay { stroke: #c44119; stroke-width: 4 }
+  </style>
+  <rect width="1060" height="360" fill="#f7f6f0"/>
+  <text class="head" x="26" y="34">Outage drills</text>
+  <text class="mono dim" text-anchor="end" x="1032" y="33">Winterfox  /  24 Dec 2026</text>
+  <path class="datum" d="M26 53H1032"/>
+  <text class="mono dim" x="26" y="80">Elapsed</text>
+  <!-- Both lanes start at a successful scrape. The time scale is 6.5 px/s. -->
+  <g class="mono" text-anchor="middle">
+    <text class="mono" x="180" y="80">0s</text>
+    <text class="mono" x="375" y="80">30s</text>
+    <text class="mono" x="570" y="80">60s</text>
+    <text class="mono" x="765" y="80">90s</text>
+    <text class="mono" x="960" y="80">120s</text>
+  </g>
+  <path class="tick" d="M180 92V293 M375 92V293 M570 92V293 M765 92V293 M960 92V293"/>
+  <path class="datum" d="M180 141H1032 M180 249H1032"/>
+  <text x="26" y="137" font-weight="600">Stop reader</text>
+  <text class="mono dim" x="26" y="160">API up</text>
+  <text x="26" y="245" font-weight="600">Stop API</text>
+  <text class="mono dim" x="26" y="268">Reader up</text>
+  <path stroke="#172c32" stroke-width="4" d="M180 141H387.35 M181.95 249H272.95"/>
+  <path class="delay" d="M387.35 141H808.55 M272.95 249H708.45"/>
+  <path class="pulse" d="M812.45 141H1003.55 M715.6 249H905.4"/>
+  <g stroke="#182b30" stroke-width="2.5">
+    <path d="M180 134v14 M181.95 242v14 M387.35 134v14 M272.95 242v14"/>
+  </g>
+  <g fill="#b33914">
+    <path d="M808.55 141v-15h-3l3-6 3 6h-3 M708.45 249v-15h-3l3-6 3 6h-3" stroke="#b33914" stroke-width="2"/>
+    <circle cx="808.55" cy="141" r="5"/><circle cx="708.45" cy="249" r="5"/>
+  </g>
+  <g fill="#1b6574" stroke="#1b6574" stroke-width="2">
+    <path d="M812.45 141v13 M715.6 249v13"/>
+    <circle cx="1003.55" cy="141" r="4"/><circle cx="905.4" cy="249" r="4"/>
+  </g>
+  <text class="mono" x="387.35" y="121" text-anchor="middle">31.9s · HTTP 503</text>
+  <text class="mono" x="272.95" y="229" text-anchor="middle">14.3s · up = 0</text>
+  <text class="mono warn" x="808.55" y="112" text-anchor="middle">96.7s · firing</text>
+  <text class="mono warn" x="708.45" y="220" text-anchor="middle">81.3s · firing</text>
+  <text class="mono ok" x="812.45" y="173" text-anchor="middle">97.3s · HTTP 200</text>
+  <text class="mono ok" x="715.6" y="281" text-anchor="middle">82.4s · HTTP 200</text>
+  <text class="mono ok" x="1032" y="121" text-anchor="end">126.7s · resolved</text>
+  <text class="mono ok" x="973" y="229" text-anchor="end">111.6s · resolved</text>
+  <path class="datum" d="M26 306H1032"/>
+  <text class="dim" x="26" y="338">Each process restarted when its firing notification reached the journal. Times include polling and delivery.</text>
+</svg>

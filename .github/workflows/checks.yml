@@ -1,0 +1,39 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  monitoring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and verify releases
+        run: scripts/fetch dist
+      - name: Validate rules, receivers and tracing configuration
+        run: |
+          scripts/check
+          python3 -m compileall -q scripts/check-dashboards scripts/view scripts/drill scripts/trace
+      - name: Provision Grafana and query each dashboard
+        run: |
+          set -euo pipefail
+          # Scrape only this runner's Prometheus. CI needs no access to Winterfox.
+          cat > "$RUNNER_TEMP/prometheus.yml" <<'YAML'
+          global:
+            scrape_interval: 2s
+          scrape_configs:
+            - job_name: monitoring
+              static_configs:
+                - targets: ['127.0.0.1:9090']
+          YAML
+          dist/prometheus/prometheus --config.file="$RUNNER_TEMP/prometheus.yml" \
+            --web.listen-address=127.0.0.1:9090 --storage.tsdb.path="$RUNNER_TEMP/tsdb" \
+            --log.level=warn &
+          prom=$!
+          scripts/view &
+          viewer=$!
+          trap 'kill "$viewer" "$prom" 2>/dev/null || true; wait || true' EXIT
+          scripts/check-dashboards
