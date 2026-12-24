@@ -72,7 +72,7 @@ For this optional setup, run `scripts/fetch dist` to get all four releases and i
 
 ## Updates and rollback
 
-Run `scripts/check /opt/winterfox-observability` from the checkout. For a configuration change use `sudo scripts/install` without an argument. The installer stages the old configuration and units before replacing them. To reload rules, send SIGHUP with `sudo systemctl kill --kill-who=main --signal=HUP winterfox-prometheus.service`. Verify the rules page and journal afterward. Restart affected services for changes to binaries or units. Stop the optional viewer before replacing its files.
+Run `scripts/check /opt/winterfox-observability` from the checkout. For a configuration change use `sudo scripts/install` without an argument. The installer stages the old configuration and units before replacing them. To reload rules, send SIGHUP with `sudo systemctl kill --kill-whom=main --signal=HUP winterfox-prometheus.service`. Verify the rules page and journal afterward. Restart affected services for changes to binaries or units. Stop the optional viewer before replacing its files.
 
 To roll back, check out the previous revision in a clean directory and reinstall its verified releases. Restore any host-specific files from the restricted backup, including `grafana.env` if used. Run `sudo systemctl daemon-reload`, restart the affected units and repeat the checks. Keep Prometheus state separate from configuration backups. Restarting Jaeger discards its trace buffer.
 
