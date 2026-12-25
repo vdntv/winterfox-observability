@@ -1,6 +1,6 @@
 # Winterfox observability
 
-[SSHWatch](https://github.com/vdntv/sshwatch) · [Live reader status](https://sshwatch.vedantbarse.dev/?view=pipeline) · [Dashboards](grafana/dashboards) · [Runbook](docs/runbook.md)
+[Case study](https://sshwatch.vedantbarse.dev/observability) · [SSHWatch](https://github.com/vdntv/sshwatch) · [Live reader status](https://sshwatch.vedantbarse.dev/?view=pipeline) · [Dashboards](grafana/dashboards) · [Runbook](docs/runbook.md)
 
 I stopped the SSHWatch reader in an isolated copy of the service. The API kept serving reports and Prometheus still showed `up = 1`. For just over half a minute even the health check was green. The last heartbeat was still fresh.
 
@@ -9,6 +9,14 @@ That’s why I watch three things separately on Winterfox. Can Prometheus scrape
 ![Observed times from stopping the reader and the API to receiving their firing and resolved notifications](docs/drills.svg)
 
 [How to repeat both drills](docs/drills.md)
+
+## A gap in the graph
+
+The reader panel showed 99.94%. Two samples were four and a half minutes apart. In the four complete minutes between them, SQLite had recorded 24 check-ins and three new rejections.
+
+![The reader dashboard on Winterfox. The collection path has a gap just after 14:30 UTC on 24 December.](docs/screens/reader.png)
+
+[How I checked the missing samples](docs/case-study.md) · [Prometheus queries](docs/screens/prometheus.png) · [API and storage](docs/screens/api.png) · [Jaeger trace](docs/screens/trace.png)
 
 ## What runs where
 
